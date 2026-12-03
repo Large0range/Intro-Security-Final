@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import socket
 import queue
-import sys
+import time
 from threading import Thread
 import threading
 
@@ -17,6 +17,7 @@ from state import *
 # Create shared queue per listener and sender threads
 server_queue = queue.Queue()
 RSA_PRIV = b""
+RSA_PUB = b""
 
 # PROTOCOL TYPES
 # Protocol for telling who person is
@@ -53,7 +54,9 @@ P_ERROR = 9
 P_REMOVE = 0
 
 # Default listener port
+# Default listener port
 DEFAULT_SERVER_PORT = 65432
+DEFAULT_UDP_SERVER_PORT = 65431
 
 # Lookup dictionary for name to email and ip
 table_lock = threading.Lock()
@@ -61,13 +64,9 @@ table_lock = threading.Lock()
 NAME_IP_TABLE = {}
 IP_KEY_TABLE = {}
 
-#########################################################################
-# REMOVE IN IMPLEMENTATION
-# Dummy code for simulating multiple machines
-IPS = [sys.argv[2]]
-SERVER_HOST = sys.argv[1]
-print(sys.argv[1], sys.argv[2])
-#########################################################################
+IPS = set()
+
+SHOUT_KEY = 'MINGLEMADE'
 
 ##########################
 # Takes other user's name and email
@@ -160,11 +159,11 @@ def text_me_back_protocol():
         server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
         # Bind the socket to the host and port
-        server_socket.bind((SERVER_HOST, DEFAULT_SERVER_PORT))
+        server_socket.bind(("0.0.0.0", DEFAULT_SERVER_PORT))
 
         # Enable the server to accept connections
         server_socket.listen()
-        print(f"Server is listening on {SERVER_HOST}:{DEFAULT_SERVER_PORT}...")
+        print(f"Server is listening on {"0.0.0.0"}:{DEFAULT_SERVER_PORT}...")
 
         # If we are not logged in, wait for it
         logged_in.wait()
@@ -367,6 +366,51 @@ def respond_to_dms():
         # Mark queue item as finished
         server_queue.task_done()
 
+
+def hear_the_shout():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    # SO_BROADCAST is primarily required for sending, though supported on receive sockets
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+
+    # Bind to all available interfaces on the target port
+    sock.bind(("0.0.0.0", DEFAULT_UDP_SERVER_PORT))
+
+    sock.settimeout(1.0)
+
+    print(f"Listening for UDP broadcasts on port {DEFAULT_UDP_SERVER_PORT}...")
+    logged_in.wait()
+    while logged_in.is_set():
+        try:
+            data, addr = sock.recvfrom(1024)
+            sock.sendto(SHOUT_KEY.encode(), addr)
+
+            if addr[0] != get_my_ip() and SHOUT_KEY == data.decode('utf-8', errors='replace'):
+                print(f"Received from {addr}: {data.decode('utf-8', errors='replace')}")
+                IPS.add(addr[0])
+                send_to_host(P_MYKEY, P_RESPOND, {"version": VERSION, "key": RSA_PUB.hex()}, addr[0])
+        except TimeoutError:
+            time.sleep(1)
+
+
+
+
+def shout():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client_socket:
+        client_socket.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        client_socket.connect(("255.255.255.255", DEFAULT_UDP_SERVER_PORT))
+        client_socket.sendall(SHOUT_KEY.encode())
+
+def get_my_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))  # doesn't need to be reachable
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"  # no route at all
+    finally:
+        s.close()
+
 ###########################################################
 # Sends payload to host
 # Takes protocol type, response, payload, and host
@@ -434,7 +478,7 @@ def transmit_payload(info: bytes, host: str):
 # Takes reference to thread list    - list
 #############################################################
 def startup_network(info, network_threads):
-    global RSA_PRIV
+    global RSA_PRIV, RSA_PUB
 
     #I AM PROTOCOL
     if os.path.isfile("rsa.pem"):
@@ -445,18 +489,22 @@ def startup_network(info, network_threads):
         priv, pub = generate_rsa_keys()
 
     RSA_PRIV = priv
+    RSA_PUB = pub
 
     print("Keys Grabbed")
 
     server_thread = Thread(target=text_me_back_protocol)
     response_thread = Thread(target=respond_to_dms)
+    udp_thread = Thread(target=hear_the_shout)
 
     server_thread.start()
     response_thread.start()
+    udp_thread.start()
 
-    for ip in IPS:
-        send_to_host(P_MYKEY, P_RESPOND, {"version": VERSION, "key": pub.hex()}, ip)
+    #for ip in IPS:
+    #    send_to_host(P_MYKEY, P_RESPOND, {"version": VERSION, "key": pub.hex()}, ip)
 
 
     network_threads.append(server_thread)
     network_threads.append(response_thread)
+    network_threads.append(udp_thread)
