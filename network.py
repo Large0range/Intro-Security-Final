@@ -501,6 +501,12 @@ def startup_network(info, network_threads):
     response_thread.start()
     udp_thread.start()
 
+    shout()
+    time.sleep(0.5)
+    shout()
+    time.sleep(0.5)
+    shout()
+
     #for ip in IPS:
     #    send_to_host(P_MYKEY, P_RESPOND, {"version": VERSION, "key": pub.hex()}, ip)
 
