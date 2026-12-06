@@ -215,8 +215,6 @@ def text_me_back_protocol():
                         random_output_to_console("Error parsing data throwing out...", RED + BOLD)
                         continue
 
-                    with open("data.log", "a") as file:
-                        file.write(str(type) + " " + str(response) + " " + str(payload) + "\n")
 
                     try:
                         is_friend = json.dumps({'name': payload['name'], 'email': payload['email']}) in FRIENDS
@@ -541,10 +539,14 @@ def startup_network(info, network_threads):
     t.start()
 
 
-    for ip in IPS:
-        if ip != str(get_my_ip()):
-            send_to_host(P_MYKEY, P_RESPOND, {"version": VERSION, "key": pub.hex()}, ip)
-
+    try:
+        for ip in IPS:
+            if ip != str(get_my_ip()):
+                send_to_host(P_MYKEY, P_RESPOND, {"version": VERSION, "key": pub.hex()}, ip)
+    except NameError:
+        output_to_console("Central Server Down... Relying on Direct Connect", RED + BOLD)
 
     network_threads.append(server_thread)
     network_threads.append(response_thread)
+
+    time.sleep(0.5)

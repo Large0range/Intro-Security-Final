@@ -41,9 +41,6 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
 
                 if data == b"":
                     break
-
-                print(data)
-
                 if data == b"1*":
                     online_servers.add(addr[0])
                     print("Adding ", addr[0])
