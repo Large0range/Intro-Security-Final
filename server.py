@@ -41,13 +41,15 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
 
                 if data == b"":
                     break
-                if addr[0] in online_servers:
-                    print("Removing ", addr[0])
-                    online_servers.remove(addr[0])
-                else:
-                    print("Adding ", addr[0])
-                    online_servers.add(addr[0])
 
+                print(data)
+
+                if data == b"1*":
+                    online_servers.add(addr[0])
+                    print("Adding ", addr[0])
+                elif data == b"0*":
+                    online_servers.remove(addr[0])
+                    print("Removing ", addr[0])
 
                 p = package_servers()
                 conn.sendall(len(p).to_bytes(4, 'little'))

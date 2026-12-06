@@ -1,4 +1,5 @@
 from ast import parse
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -132,7 +133,7 @@ def connect_to_user(name, email, type, respond_code, payload):
 
 
 ####################################################################
-# Takes other user's name and email --- explicit check if in friends
+# Takes other user's name and email
 # Takes protocl type and response code
 # Takes payload to send to other user
 # Returns:
@@ -142,7 +143,7 @@ def connect_to_user(name, email, type, respond_code, payload):
 def connect_to_friend(name, email, type, respond_code, payload):
     try:
         # if name and email match then send payload -- prevents sending to wrong person with same name
-        if name + ':' + email in NAME_IP_TABLE :
+        if name + ':' + email in NAME_IP_TABLE:
             return send_to_host_encrypted(type, respond_code, payload, NAME_IP_TABLE[name + ':' + email])
     except KeyError:
         return False
@@ -370,7 +371,7 @@ def respond_to_dms():
 
 def connect_to_central_city():
     global IPS
-    info = get_my_ip().encode()
+    info = b'1*'# + get_my_ip().encode()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_socket:
         try:
             client_socket.connect((sys.argv[1].encode(), 65431))
@@ -390,8 +391,29 @@ def connect_to_central_city():
         except ConnectionRefusedError, TimeoutError:
             return False
 
+def disconnect_to_central_city():
+    global IPS
+    info = b'0*'# + get_my_ip().encode()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_socket:
+        try:
+            client_socket.connect((sys.argv[1].encode(), 65431))
 
-def get_my_ip():
+            client_socket.sendall(len(info).to_bytes(4, 'little'))
+
+            client_socket.sendall(info)
+
+            data = b""
+            pull = client_socket.recv(4)
+            if len(pull) == 4:
+                length = int.from_bytes(pull, 'little')
+                data = client_socket.recv(length)
+
+
+        except ConnectionRefusedError, TimeoutError:
+            return False
+
+
+def get_my_ip() -> str:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("10.255.255.255", 1))  # doesn't need to be reachable
@@ -400,6 +422,31 @@ def get_my_ip():
         return "127.0.0.1"  # no route at all
     finally:
         s.close()
+
+def ping_central_server():
+    global IPS
+    while logged_in.is_set():   # returns True if stop was set, else waits 60s
+        time.sleep(5)
+        info = b'2*'# + get_my_ip().encode()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_socket:
+            try:
+                client_socket.connect((sys.argv[1].encode(), 65431))
+
+                client_socket.sendall(len(info).to_bytes(4, 'little'))
+
+                client_socket.sendall(info)
+
+                data = b""
+                pull = client_socket.recv(4)
+                if len(pull) == 4:
+                    length = int.from_bytes(pull, 'little')
+                    data = client_socket.recv(length)
+
+                IPS = set(data[:-1].decode().split(":"))
+
+            except ConnectionRefusedError, TimeoutError:
+                pass
+
 
 ###########################################################
 # Sends payload to host
@@ -485,11 +532,13 @@ def startup_network(info, network_threads):
 
     server_thread = Thread(target=text_me_back_protocol)
     response_thread = Thread(target=respond_to_dms)
+    t = threading.Thread(target=ping_central_server, daemon=True)
 
     connect_to_central_city()
 
     server_thread.start()
     response_thread.start()
+    t.start()
 
 
     for ip in IPS:
