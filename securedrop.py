@@ -63,6 +63,8 @@ while logged_in.is_set():
     if command == "exit":
         print("Exiting Secure Drop")
         logged_in.clear()
+        # When we are exiting
+        disconnect_to_central_city()
 
     elif command == "help":
         for i in commands:
@@ -78,8 +80,7 @@ while logged_in.is_set():
 
 
 
-# When we are exiting
-disconnect_to_central_city()
+
 
 # Write added people back to file
 write_contacts_to_file()
