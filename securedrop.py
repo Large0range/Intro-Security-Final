@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import sys
-from network import startup_network
+from network import connect_to_central_city, startup_network
 from util import login_user, read_all_contacts_from_file, user_exists, register_user, write_contacts_to_file
 from command_functions import *
 
@@ -78,7 +78,8 @@ while logged_in.is_set():
 
 
 
-# When we are exisiting
+# When we are exiting
+connect_to_central_city()
 
 # Write added people back to file
 write_contacts_to_file()

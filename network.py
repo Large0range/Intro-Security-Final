@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import socket
 import queue
+import sys
 import time
 from threading import Thread
 import threading
@@ -64,7 +65,7 @@ table_lock = threading.Lock()
 NAME_IP_TABLE = {}
 IP_KEY_TABLE = {}
 
-IPS = set()
+IPS: set[str]
 
 SHOUT_KEY = 'MINGLEMADE'
 
@@ -367,39 +368,28 @@ def respond_to_dms():
         server_queue.task_done()
 
 
-def hear_the_shout():
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    # SO_BROADCAST is primarily required for sending, though supported on receive sockets
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-
-    # Bind to all available interfaces on the target port
-    sock.bind(("0.0.0.0", DEFAULT_UDP_SERVER_PORT))
-
-    sock.settimeout(1.0)
-
-    print(f"Listening for UDP broadcasts on port {DEFAULT_UDP_SERVER_PORT}...")
-    logged_in.wait()
-    while logged_in.is_set():
+def connect_to_central_city():
+    global IPS
+    info = get_my_ip().encode()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_socket:
         try:
-            data, addr = sock.recvfrom(1024)
-            sock.sendto(SHOUT_KEY.encode(), addr)
+            client_socket.connect((sys.argv[1].encode(), 65431))
 
-            if addr[0] != get_my_ip() and SHOUT_KEY == data.decode('utf-8', errors='replace'):
-                print(f"Received from {addr}: {data.decode('utf-8', errors='replace')}")
-                IPS.add(addr[0])
-                send_to_host(P_MYKEY, P_RESPOND, {"version": VERSION, "key": RSA_PUB.hex()}, addr[0])
-        except TimeoutError:
-            time.sleep(1)
+            client_socket.sendall(len(info).to_bytes(4, 'little'))
 
+            client_socket.sendall(info)
 
+            data = b""
+            pull = client_socket.recv(4)
+            if len(pull) == 4:
+                length = int.from_bytes(pull, 'little')
+                data = client_socket.recv(length)
 
+            IPS = set(data[:-1].decode().split(":"))
 
-def shout():
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client_socket:
-        client_socket.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        client_socket.connect(("255.255.255.255", DEFAULT_UDP_SERVER_PORT))
-        client_socket.sendall(SHOUT_KEY.encode())
+        except ConnectionRefusedError, TimeoutError:
+            return False
+
 
 def get_my_ip():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -495,22 +485,17 @@ def startup_network(info, network_threads):
 
     server_thread = Thread(target=text_me_back_protocol)
     response_thread = Thread(target=respond_to_dms)
-    udp_thread = Thread(target=hear_the_shout)
+
+    connect_to_central_city()
 
     server_thread.start()
     response_thread.start()
-    udp_thread.start()
 
-    shout()
-    time.sleep(0.5)
-    shout()
-    time.sleep(0.5)
-    shout()
 
-    #for ip in IPS:
-    #    send_to_host(P_MYKEY, P_RESPOND, {"version": VERSION, "key": pub.hex()}, ip)
+    for ip in IPS:
+        if ip != str(get_my_ip()):
+            send_to_host(P_MYKEY, P_RESPOND, {"version": VERSION, "key": pub.hex()}, ip)
 
 
     network_threads.append(server_thread)
     network_threads.append(response_thread)
-    network_threads.append(udp_thread)
